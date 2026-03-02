@@ -2,22 +2,25 @@ from __future__ import annotations
 
 import os
 import json
+import asyncio
 import aiosqlite
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", "sparksage.db")
 
-_db: aiosqlite.Connection | None = None
+# Store connections per event loop to avoid thread/loop conflicts
+_db_connections: dict[asyncio.AbstractEventLoop, aiosqlite.Connection] = {}
 
 
 async def get_db() -> aiosqlite.Connection:
-    """Return the shared database connection, creating it if needed."""
-    global _db
-    if _db is None:
-        _db = await aiosqlite.connect(DATABASE_PATH)
-        _db.row_factory = aiosqlite.Row
-        await _db.execute("PRAGMA journal_mode=WAL")
-        await _db.execute("PRAGMA foreign_keys=ON")
-    return _db
+    """Return the shared database connection for the current event loop."""
+    loop = asyncio.get_running_loop()
+    if loop not in _db_connections or _db_connections[loop].io_task.done():
+        conn = await aiosqlite.connect(DATABASE_PATH)
+        conn.row_factory = aiosqlite.Row
+        await conn.execute("PRAGMA journal_mode=WAL")
+        await conn.execute("PRAGMA foreign_keys=ON")
+        _db_connections[loop] = conn
+    return _db_connections[loop]
 
 
 async def init_db():
@@ -36,6 +39,7 @@ async def init_db():
             role       TEXT    NOT NULL,
             content    TEXT    NOT NULL,
             provider   TEXT,
+            category   TEXT,
             created_at TEXT    NOT NULL DEFAULT (datetime('now'))
         );
         CREATE INDEX IF NOT EXISTS idx_conv_channel ON conversations(channel_id);
@@ -54,9 +58,52 @@ async def init_db():
             data         TEXT    NOT NULL DEFAULT '{}'
         );
 
+        CREATE TABLE IF NOT EXISTS faqs (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id       TEXT    NOT NULL,
+            question       TEXT    NOT NULL,
+            answer         TEXT    NOT NULL,
+            match_keywords TEXT    NOT NULL,
+            times_used     INTEGER DEFAULT 0,
+            created_by     TEXT,
+            created_at     TEXT    DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS command_permissions (
+            command_name TEXT NOT NULL,
+            guild_id     TEXT NOT NULL,
+            role_id      TEXT NOT NULL,
+            PRIMARY KEY (command_name, guild_id, role_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS moderation_events (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id        TEXT    NOT NULL,
+            channel_id      TEXT    NOT NULL,
+            user_id         TEXT    NOT NULL,
+            user_name       TEXT    NOT NULL,
+            message_content TEXT    NOT NULL,
+            reason          TEXT    NOT NULL,
+            severity        TEXT    NOT NULL,
+            created_at      TEXT    DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS channel_overrides (
+            channel_id    TEXT PRIMARY KEY,
+            system_prompt TEXT,
+            provider_name TEXT
+        );
+
         INSERT OR IGNORE INTO wizard_state (id) VALUES (1);
         """
     )
+    
+    # Migration: Add category column if it doesn't exist
+    try:
+        await db.execute("ALTER TABLE conversations ADD COLUMN category TEXT")
+    except aiosqlite.OperationalError:
+        pass # Already exists
+        
     await db.commit()
 
 
@@ -119,6 +166,18 @@ async def sync_env_to_db():
         "BOT_PREFIX": cfg.BOT_PREFIX,
         "MAX_TOKENS": str(cfg.MAX_TOKENS),
         "SYSTEM_PROMPT": cfg.SYSTEM_PROMPT,
+        "WELCOME_ENABLED": "true" if cfg.WELCOME_ENABLED else "false",
+        "WELCOME_CHANNEL_ID": cfg.WELCOME_CHANNEL_ID,
+        "WELCOME_MESSAGE": cfg.WELCOME_MESSAGE,
+        "DIGEST_ENABLED": "true" if cfg.DIGEST_ENABLED else "false",
+        "DIGEST_CHANNEL_ID": cfg.DIGEST_CHANNEL_ID,
+        "DIGEST_TIME": cfg.DIGEST_TIME,
+        "MODERATION_ENABLED": "true" if getattr(cfg, "MODERATION_ENABLED", False) else "false",
+        "MOD_LOG_CHANNEL_ID": getattr(cfg, "MOD_LOG_CHANNEL_ID", ""),
+        "MODERATION_SENSITIVITY": getattr(cfg, "MODERATION_SENSITIVITY", "medium"),
+        "TRANSLATION_ENABLED": "true" if getattr(cfg, "TRANSLATION_ENABLED", False) else "false",
+        "TRANSLATION_TARGET_LANG": getattr(cfg, "TRANSLATION_TARGET_LANG", "English"),
+        "TRANSLATION_CHANNEL_IDS": getattr(cfg, "TRANSLATION_CHANNEL_IDS", ""),
     }
     # Only insert keys that don't already exist in DB (don't overwrite user edits)
     db = await get_db()
@@ -144,12 +203,12 @@ async def sync_db_to_env():
 # --- Conversation helpers ---
 
 
-async def add_message(channel_id: str, role: str, content: str, provider: str | None = None):
+async def add_message(channel_id: str, role: str, content: str, provider: str | None = None, category: str | None = None):
     """Add a message to conversation history."""
     db = await get_db()
     await db.execute(
-        "INSERT INTO conversations (channel_id, role, content, provider) VALUES (?, ?, ?, ?)",
-        (channel_id, role, content, provider),
+        "INSERT INTO conversations (channel_id, role, content, provider, category) VALUES (?, ?, ?, ?, ?)",
+        (channel_id, role, content, provider, category),
     )
     await db.commit()
 
@@ -158,7 +217,7 @@ async def get_messages(channel_id: str, limit: int = 20) -> list[dict]:
     """Get recent messages for a channel."""
     db = await get_db()
     cursor = await db.execute(
-        "SELECT role, content, provider, created_at FROM conversations WHERE channel_id = ? ORDER BY id DESC LIMIT ?",
+        "SELECT role, content, provider, category, created_at FROM conversations WHERE channel_id = ? ORDER BY id DESC LIMIT ?",
         (channel_id, limit),
     )
     rows = await cursor.fetchall()
@@ -185,6 +244,150 @@ async def list_channels() -> list[dict]:
     )
     rows = await cursor.fetchall()
     return [dict(row) for row in rows]
+
+
+# --- FAQ helpers ---
+
+
+async def add_faq(guild_id: str, question: str, answer: str, keywords: str, created_by: str | None = None):
+    """Add a new FAQ entry."""
+    db = await get_db()
+    await db.execute(
+        "INSERT INTO faqs (guild_id, question, answer, match_keywords, created_by) VALUES (?, ?, ?, ?, ?)",
+        (guild_id, question, answer, keywords, created_by),
+    )
+    await db.commit()
+
+
+async def get_faqs(guild_id: str | None = None) -> list[dict]:
+    """List all FAQs, optionally filtered by guild."""
+    db = await get_db()
+    if guild_id:
+        cursor = await db.execute("SELECT * FROM faqs WHERE guild_id = ? ORDER BY id DESC", (guild_id,))
+    else:
+        cursor = await db.execute("SELECT * FROM faqs ORDER BY id DESC")
+    rows = await cursor.fetchall()
+    return [dict(row) for row in rows]
+
+
+async def remove_faq(faq_id: int):
+    """Delete a FAQ entry."""
+    db = await get_db()
+    await db.execute("DELETE FROM faqs WHERE id = ?", (faq_id,))
+    await db.commit()
+
+
+async def increment_faq_usage(faq_id: int):
+    """Increment the usage counter for a FAQ."""
+    db = await get_db()
+    await db.execute("UPDATE faqs SET times_used = times_used + 1 WHERE id = ?", (faq_id,))
+    await db.commit()
+
+
+# --- Permission helpers ---
+
+
+async def add_command_permission(command_name: str, guild_id: str, role_id: str):
+    """Restrict a command to a specific role."""
+    db = await get_db()
+    await db.execute(
+        "INSERT OR IGNORE INTO command_permissions (command_name, guild_id, role_id) VALUES (?, ?, ?)",
+        (command_name, guild_id, role_id),
+    )
+    await db.commit()
+
+
+async def remove_command_permission(command_name: str, guild_id: str, role_id: str):
+    """Remove a role restriction from a command."""
+    db = await get_db()
+    await db.execute(
+        "DELETE FROM command_permissions WHERE command_name = ? AND guild_id = ? AND role_id = ?",
+        (command_name, guild_id, role_id),
+    )
+    await db.commit()
+
+
+async def get_command_permissions(command_name: str, guild_id: str) -> list[str]:
+    """Get all allowed role IDs for a specific command."""
+    db = await get_db()
+    cursor = await db.execute(
+        "SELECT role_id FROM command_permissions WHERE command_name = ? AND guild_id = ?",
+        (command_name, guild_id),
+    )
+    rows = await cursor.fetchall()
+    return [row["role_id"] for row in rows]
+
+
+async def get_guild_permissions(guild_id: str) -> list[dict]:
+    """Get all command permissions for a guild."""
+    db = await get_db()
+    cursor = await db.execute(
+        "SELECT * FROM command_permissions WHERE guild_id = ?",
+        (guild_id,),
+    )
+    rows = await cursor.fetchall()
+    return [dict(row) for row in rows]
+
+
+# --- Moderation helpers ---
+
+
+async def add_moderation_event(guild_id: str, channel_id: str, user_id: str, user_name: str, message_content: str, reason: str, severity: str):
+    """Log a moderation event."""
+    db = await get_db()
+    await db.execute(
+        "INSERT INTO moderation_events (guild_id, channel_id, user_id, user_name, message_content, reason, severity) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (guild_id, channel_id, user_id, user_name, message_content, reason, severity),
+    )
+    await db.commit()
+
+
+async def get_moderation_events(guild_id: str | None = None, limit: int = 50) -> list[dict]:
+    """Get recent moderation events."""
+    db = await get_db()
+    if guild_id:
+        cursor = await db.execute("SELECT * FROM moderation_events WHERE guild_id = ? ORDER BY id DESC LIMIT ?", (guild_id, limit))
+    else:
+        cursor = await db.execute("SELECT * FROM moderation_events ORDER BY id DESC LIMIT ?", (limit,))
+    rows = await cursor.fetchall()
+    return [dict(row) for row in rows]
+
+
+# --- Channel Override helpers ---
+
+
+async def set_channel_override(channel_id: str, system_prompt: str | None = None, provider_name: str | None = None):
+    """Set per-channel AI overrides."""
+    db = await get_db()
+    await db.execute(
+        "INSERT INTO channel_overrides (channel_id, system_prompt, provider_name) VALUES (?, ?, ?) "
+        "ON CONFLICT(channel_id) DO UPDATE SET system_prompt = excluded.system_prompt, provider_name = excluded.provider_name",
+        (channel_id, system_prompt, provider_name),
+    )
+    await db.commit()
+
+
+async def get_channel_override(channel_id: str) -> dict | None:
+    """Get AI overrides for a specific channel."""
+    db = await get_db()
+    cursor = await db.execute("SELECT * FROM channel_overrides WHERE channel_id = ?", (channel_id,))
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
+async def list_channel_overrides() -> list[dict]:
+    """List all channel overrides."""
+    db = await get_db()
+    cursor = await db.execute("SELECT * FROM channel_overrides")
+    rows = await cursor.fetchall()
+    return [dict(row) for row in rows]
+
+
+async def delete_channel_override(channel_id: str):
+    """Delete AI overrides for a channel."""
+    db = await get_db()
+    await db.execute("DELETE FROM channel_overrides WHERE channel_id = ?", (channel_id,))
+    await db.commit()
 
 
 # --- Wizard helpers ---
@@ -248,13 +451,19 @@ async def validate_session(token: str) -> dict | None:
 async def delete_session(token: str):
     """Delete a session."""
     db = await get_db()
-    await db.execute("DELETE FROM sessions WHERE token = ?", (token,))
-    await db.commit()
+    try:
+        await db.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        await db.commit()
+    except Exception:
+        pass
 
 
 async def close_db():
-    """Close the database connection."""
-    global _db
-    if _db:
-        await _db.close()
-        _db = None
+    """Close the database connection for the current loop."""
+    try:
+        loop = asyncio.get_running_loop()
+        if loop in _db_connections:
+            await _db_connections[loop].close()
+            del _db_connections[loop]
+    except RuntimeError:
+        pass

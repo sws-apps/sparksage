@@ -11,6 +11,9 @@ import {
   MessageSquare,
   Wand2,
   LogOut,
+  HelpCircle,
+  Shield,
+  Hash,
 } from "lucide-react";
 import {
   Sidebar,
@@ -29,6 +32,9 @@ import { Button } from "@/components/ui/button";
 const NAV_ITEMS = [
   { title: "Overview", href: "/dashboard", icon: LayoutDashboard },
   { title: "Providers", href: "/dashboard/providers", icon: Cpu },
+  { title: "FAQs", href: "/dashboard/faqs", icon: HelpCircle },
+  { title: "Permissions", href: "/dashboard/permissions", icon: Shield },
+  { title: "Channels", href: "/dashboard/channels", icon: Hash },
   { title: "Settings", href: "/dashboard/settings", icon: Settings },
   { title: "Conversations", href: "/dashboard/conversations", icon: MessageSquare },
 ];

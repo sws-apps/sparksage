@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.4.4] - 2026-02-21
+
+### Added
+- **Per-Channel AI Overrides** — Configure unique system prompts and force specific AI providers on a per-channel basis.
+- **Channel Settings Page** — New dashboard page for managing AI behavior overrides for individual Discord channels.
+- **Channel Overrides API** — Backend infrastructure for storing and retrieving channel-specific configuration.
+- **`channel_overrides` Database Table** — Persistent storage for per-channel AI settings.
+
+### Changed
+- **`utils/bot_utils.py`** — Enhanced `ask_ai` logic to dynamically apply channel overrides before global settings.
+
+## [0.4.3] - 2026-02-21
+
+### Added
+- **Multi-Language Translation & Auto-Detect** — New `/translate` slash command and intelligent automatic language detection.
+- **Channel-Specific Auto-Translation** — Configure specific channels for automatic translation via the dashboard.
+- **`cogs/translate.py`** — New cog with specialized translation personas and channel-restricted auto-translation logic.
+- **Translation Dashboard Settings** — New controls to enable/disable auto-translation, set the target global language, and manage designated channel IDs.
+- **Translation Dashboard Badge** — Added a "Translation" badge to the conversation viewer for better interaction categorization.
+
+## [0.4.2] - 2026-02-21
+
+### Added
+- **AI-Powered Content Moderation** — Real-time message scanning for toxicity, spam, and rule violations.
+- **`cogs/moderation.py`** — New cog that analyzes messages and flags problematic content to a designated mod-log channel.
+- **Moderation Dashboard Settings** — Added controls to enable/disable moderation, select the mod-log channel, and adjust detection sensitivity.
+- **Moderation Logging** — Persistent storage of flagged messages and AI reasoning in the `moderation_events` table.
+
+## [0.4.1] - 2026-02-21
+
+### Added
+- **Daily Digest Scheduler** — Automatically summarizes server activity from the past 24 hours and posts it to a designated channel.
+- **`cogs/digest.py`** — New cog with a task loop for scheduling and AI-powered activity summarization.
+- **Digest Dashboard Settings** — Added controls to the settings page for enabling/disabling the digest, selecting the target channel, and setting the daily post time.
+- **Digest Configuration** — Integrated `DIGEST_ENABLED`, `DIGEST_CHANNEL_ID`, and `DIGEST_TIME` into the database and sync logic.
+
+## [0.4.0] - 2026-02-21
+
+### Added
+- **Modular Cog System** — Refactored all Discord commands into organized cog files (`general`, `summarize`, `code_review`, `faq`, `onboarding`, `permissions`).
+- **Role-Based Access Control (RBAC)** — Comprehensive system to restrict commands to specific server roles, manageable via Discord and Dashboard.
+- **Code Review System** — Specialized `/review` command providing senior-level feedback on code snippets with syntax highlighting.
+- **FAQ Auto-Detection** — Intelligent listener that responds to frequently asked questions based on configurable keywords.
+- **New Member Onboarding** — Customizable welcome flow with rich embeds and server information.
+- **Advanced Dashboard** — New management pages for FAQs and Command Permissions.
+- **Stability Fixes** — Thread-safe loop-local database connections, improved error handling, and Discord intent optimizations.
+
 ## [0.3.0] - 2026-02-19
 
 ### Added

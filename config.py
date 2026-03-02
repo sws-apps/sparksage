@@ -13,7 +13,7 @@ AI_PROVIDER = os.getenv("AI_PROVIDER", "gemini").lower()
 
 # Free providers
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
@@ -36,6 +36,29 @@ SYSTEM_PROMPT = os.getenv(
     "You are SparkSage, a helpful and friendly AI assistant in a Discord server. "
     "Be concise, helpful, and engaging.",
 )
+
+# Onboarding settings
+WELCOME_ENABLED = os.getenv("WELCOME_ENABLED", "false").lower() == "true"
+WELCOME_CHANNEL_ID = os.getenv("WELCOME_CHANNEL_ID", "")
+WELCOME_MESSAGE = os.getenv(
+    "WELCOME_MESSAGE", 
+    "Welcome {user} to {server}! I am SparkSage, your AI assistant. Feel free to ask me anything about the server or our community."
+)
+
+# Digest settings
+DIGEST_ENABLED = os.getenv("DIGEST_ENABLED", "false").lower() == "true"
+DIGEST_CHANNEL_ID = os.getenv("DIGEST_CHANNEL_ID", "")
+DIGEST_TIME = os.getenv("DIGEST_TIME", "09:00") # HH:MM format
+
+# Moderation settings
+MODERATION_ENABLED = os.getenv("MODERATION_ENABLED", "false").lower() == "true"
+MOD_LOG_CHANNEL_ID = os.getenv("MOD_LOG_CHANNEL_ID", "")
+MODERATION_SENSITIVITY = os.getenv("MODERATION_SENSITIVITY", "medium") # low, medium, high
+
+# Translation settings
+TRANSLATION_ENABLED = os.getenv("TRANSLATION_ENABLED", "false").lower() == "true"
+TRANSLATION_TARGET_LANG = os.getenv("TRANSLATION_TARGET_LANG", "English")
+TRANSLATION_CHANNEL_IDS = os.getenv("TRANSLATION_CHANNEL_IDS", "") # Comma-separated IDs
 
 # Dashboard settings
 DATABASE_PATH = os.getenv("DATABASE_PATH", "sparksage.db")
@@ -114,6 +137,18 @@ def reload_from_db(db_config: dict[str, str]):
         "BOT_PREFIX": str,
         "MAX_TOKENS": int,
         "SYSTEM_PROMPT": str,
+        "WELCOME_ENABLED": lambda v: str(v).lower() == "true",
+        "WELCOME_CHANNEL_ID": str,
+        "WELCOME_MESSAGE": str,
+        "DIGEST_ENABLED": lambda v: str(v).lower() == "true",
+        "DIGEST_CHANNEL_ID": str,
+        "DIGEST_TIME": str,
+        "MODERATION_ENABLED": lambda v: str(v).lower() == "true",
+        "MOD_LOG_CHANNEL_ID": str,
+        "MODERATION_SENSITIVITY": str,
+        "TRANSLATION_ENABLED": lambda v: str(v).lower() == "true",
+        "TRANSLATION_TARGET_LANG": str,
+        "TRANSLATION_CHANNEL_IDS": str,
         "ADMIN_PASSWORD": str,
         "DISCORD_CLIENT_ID": str,
         "DISCORD_CLIENT_SECRET": str,

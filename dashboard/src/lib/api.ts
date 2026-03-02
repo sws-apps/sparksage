@@ -54,20 +54,46 @@ export interface MessageItem {
   role: string;
   content: string;
   provider: string | null;
+  category: string | null;
   created_at: string;
 }
 
 export interface BotStatus {
   online: boolean;
-  latency: number | null;
-  guilds: number;
-  uptime: number | null;
+  latency_ms: number | null;
+  guild_count: number;
+  guilds: Array<{ id: string; name: string; member_count: number }>;
+  commands?: string[];
+  uptime?: number | null;
+}
+
+export interface CommandPermission {
+  command_name: string;
+  guild_id: string;
+  role_id: string;
 }
 
 export interface TestProviderResult {
   success: boolean;
   message: string;
   latency_ms?: number;
+}
+
+export interface FAQItem {
+  id: number;
+  guild_id: string;
+  question: string;
+  answer: string;
+  match_keywords: string;
+  times_used: number;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface ChannelOverride {
+  channel_id: string;
+  system_prompt: string | null;
+  provider_name: string | null;
 }
 
 export const api = {
@@ -137,7 +163,58 @@ export const api = {
   completeWizard: (token: string, data: Record<string, string>) =>
     apiFetch<{ status: string }>("/api/wizard/complete", {
       method: "POST",
+      body: JSON.stringify({ config: data }),
+      token,
+    }),
+
+  // FAQs
+  getFAQs: (token: string) =>
+    apiFetch<{ faqs: FAQItem[] }>("/api/faqs", { token }),
+
+  createFAQ: (token: string, data: Omit<FAQItem, "id" | "times_used" | "created_at" | "created_by">) =>
+    apiFetch<{ status: string }>("/api/faqs", {
+      method: "POST",
       body: JSON.stringify(data),
+      token,
+    }),
+
+  deleteFAQ: (token: string, id: number) =>
+    apiFetch<{ status: string }>(`/api/faqs/${id}`, {
+      method: "DELETE",
+      token,
+    }),
+
+  // Permissions
+  getPermissions: (token: string, guildId: string) =>
+    apiFetch<{ permissions: CommandPermission[] }>(`/api/permissions/${guildId}`, { token }),
+
+  addPermission: (token: string, data: CommandPermission) =>
+    apiFetch<{ status: string }>("/api/permissions", {
+      method: "POST",
+      body: JSON.stringify(data),
+      token,
+    }),
+
+  removePermission: (token: string, commandName: string, guildId: string, roleId: string) =>
+    apiFetch<{ status: string }>(`/api/permissions?command_name=${commandName}&guild_id=${guildId}&role_id=${roleId}`, {
+      method: "DELETE",
+      token,
+    }),
+
+  // Channels
+  getChannelOverrides: (token: string) =>
+    apiFetch<{ overrides: ChannelOverride[] }>("/api/channels/overrides", { token }),
+
+  setChannelOverride: (token: string, data: ChannelOverride) =>
+    apiFetch<{ status: string }>("/api/channels/overrides", {
+      method: "POST",
+      body: JSON.stringify(data),
+      token,
+    }),
+
+  deleteChannelOverride: (token: string, channelId: string) =>
+    apiFetch<{ status: string }>(`/api/channels/overrides/${channelId}`, {
+      method: "DELETE",
       token,
     }),
 };
