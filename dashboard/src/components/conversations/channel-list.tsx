@@ -16,6 +16,7 @@ import {
 interface ChannelListProps {
   channels: ChannelItem[];
   onDelete: (channelId: string) => void;
+  guildNamesById?: Record<string, string>;
 }
 
 function formatDate(dateStr: string) {
@@ -23,7 +24,7 @@ function formatDate(dateStr: string) {
   return date.toLocaleString();
 }
 
-export function ChannelList({ channels, onDelete }: ChannelListProps) {
+export function ChannelList({ channels, onDelete, guildNamesById = {} }: ChannelListProps) {
   if (channels.length === 0) {
     return (
       <p className="py-8 text-center text-sm text-muted-foreground">
@@ -36,7 +37,7 @@ export function ChannelList({ channels, onDelete }: ChannelListProps) {
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Channel ID</TableHead>
+          <TableHead>Channel</TableHead>
           <TableHead className="text-right">Messages</TableHead>
           <TableHead>Last Activity</TableHead>
           <TableHead className="w-12" />
@@ -48,10 +49,18 @@ export function ChannelList({ channels, onDelete }: ChannelListProps) {
             <TableCell>
               <Link
                 href={`/dashboard/conversations/${ch.channel_id}`}
-                className="font-mono text-sm text-primary hover:underline"
+                className="text-sm text-primary hover:underline"
               >
-                #{ch.channel_id}
+                #{ch.channel_name || ch.channel_id}
               </Link>
+              {ch.guild_id && (
+                <p className="text-xs text-muted-foreground">
+                  Server: {guildNamesById[ch.guild_id] || "Unknown server"}
+                </p>
+              )}
+              {ch.channel_name && (
+                <p className="font-mono text-xs text-muted-foreground">ID: {ch.channel_id}</p>
+              )}
             </TableCell>
             <TableCell className="text-right">{ch.message_count}</TableCell>
             <TableCell className="text-sm text-muted-foreground">

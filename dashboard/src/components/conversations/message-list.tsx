@@ -2,6 +2,7 @@
 
 import type { MessageItem } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
+import { Terminal } from "lucide-react";
 
 interface MessageListProps {
   messages: MessageItem[];
@@ -25,20 +26,30 @@ export function MessageList({ messages }: MessageListProps) {
     <div className="space-y-3">
       {messages.map((msg, i) => {
         const isUser = msg.role === "user";
+        const isCodeReview = msg.content.startsWith("[Code Review]");
+        const displayContent = isCodeReview
+          ? msg.content.replace("[Code Review]", "").trim()
+          : msg.content;
+
         return (
-          <div
-            key={i}
-            className={`flex ${isUser ? "justify-end" : "justify-start"}`}
-          >
+          <div key={i} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
             <div
               className={`max-w-[75%] rounded-lg px-4 py-2 ${
-                isUser
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted"
+                isUser ? "bg-primary text-primary-foreground" : "bg-muted"
               }`}
             >
-              <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
-              <div className={`mt-1 flex items-center gap-2 text-xs ${isUser ? "opacity-70" : "text-muted-foreground"}`}>
+              <p className="text-sm whitespace-pre-wrap">{displayContent}</p>
+              {isCodeReview && (
+                <Badge className="mt-2 inline-flex gap-1.5 rounded-full border border-amber-300/70 bg-amber-400 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-950 shadow-sm hover:bg-amber-400">
+                  <Terminal className="h-3 w-3" />
+                  Code Review
+                </Badge>
+              )}
+              <div
+                className={`mt-1 flex items-center gap-2 text-xs ${
+                  isUser ? "opacity-70" : "text-muted-foreground"
+                }`}
+              >
                 <span>{formatTime(msg.created_at)}</span>
                 {msg.provider && !isUser && (
                   <Badge variant="outline" className="text-xs px-1.5 py-0">
